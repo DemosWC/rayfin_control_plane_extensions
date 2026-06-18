@@ -1,6 +1,39 @@
 # Fabric Control Plane
 
-A React SPA deployed as a Rayfin Fabric Data App that calls the Microsoft Fabric REST API to manage workspaces and items (lakehouses, warehouses, notebooks, pipelines, etc.) directly from the browser.
+A React SPA deployed as a Rayfin Fabric Data App that calls the Microsoft Fabric REST API to manage workspaces and items directly from the browser — embedded inside Fabric itself.
+
+## What is a Fabric Control Plane?
+
+A **control plane** is an administrative layer that sits above the data plane and lets operators manage, govern, and automate infrastructure without touching individual workloads directly. In the Microsoft Fabric context, a control plane app provides a single UI to orchestrate REST API calls across workspaces, items, permissions, and capacities — tasks that would otherwise require PowerShell scripts, the Fabric portal, or multiple API clients.
+
+This project demonstrates a **self-hosted control plane** deployed as a Fabric Data App (via Rayfin), meaning it lives inside the same Fabric tenant it manages — no external hosting, no VPN, no separate Azure subscription.
+
+## Possible Uses
+
+| Use Case | What it does |
+|----------|--------------|
+| **Security & Permissions Control Plane** | Bulk-manage workspace role assignments and item-level permissions. Audit who has access to what across workspaces. Enforce least-privilege policies by revoking stale access. |
+| **Item Lifecycle Management** | Create, rename, or delete lakehouses, warehouses, notebooks, pipelines, and 20+ other item types from a single form. |
+| **Workspace Provisioning** | Spin up new workspaces with predefined item templates (e.g., a lakehouse + notebook + pipeline for each team). |
+| **Capacity Governance** | Monitor capacity consumption across workspaces and trigger throttle/scale actions via the API. |
+| **Compliance Auditing** | Pull workspace inventories and permission snapshots on-demand for compliance reviews. |
+| **Developer Self-Service Portal** | Let data engineers request resources (lakehouses, spark pools) through a governed UI rather than granting them portal admin access. |
+
+## Challenges Building This
+
+Building a control plane inside Fabric presented several non-obvious challenges:
+
+1. **Dual authentication requirement** — Rayfin provides Fabric SSO for user identity, but its client ID is Microsoft-managed and cannot acquire tokens for arbitrary APIs. A separate Entra app registration with SPA platform + delegated Fabric permissions is required.
+
+2. **No popup auth in embedded contexts** — Fabric Data Apps run in an iframe where `window.open` popups are blocked. The auth flow must use full-page redirects (`acquireTokenRedirect`) rather than popup-based flows.
+
+3. **Token audience mismatch** — The Rayfin session token targets the Rayfin backend, not `api.fabric.microsoft.com`. You cannot reuse it for Fabric REST calls; a completely separate MSAL token acquisition pipeline is needed.
+
+4. **Redirect URI constraints** — The hosting URL for a Fabric Data App is generated at deploy time (e.g., `*.webapp.fabricapps.net`). The Entra app registration must be updated with this URI before auth works, creating a chicken-and-egg deployment issue.
+
+5. **Admin consent for delegated permissions** — Fabric API scopes like `Item.ReadWrite.All` and `Workspace.ReadWrite.All` require tenant-admin consent for the custom app registration, which adds an onboarding step.
+
+6. **Silent SSO fragility** — `ssoSilent` relies on third-party cookies or session storage, which is unreliable in iframe/embedded contexts. The fallback chain (silent → cached → redirect) must be robust.
 
 ## Architecture
 
